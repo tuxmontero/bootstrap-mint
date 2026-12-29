@@ -47,7 +47,7 @@ The log includes the evaluated state of each tool, whether it was installed, upd
 - **Vendor `.deb` downloads:** Zoom, Tixati, Hex, Darkline
 - **Latest GitHub releases:** Obsidian, MarkText, Detour, Anki
 - **Flatpak:** Telegram, Android Studio
-- **Development toolchains:** NVM + Node.js LTS/npm, Rust/Cargo via rustup, Deno, Java 21 Temurin, Android SDK, Terraform binary, AWS CLI v2, yt-dlp (latest official self-updating script)
+- **Development toolchains:** NVM + Node.js LTS/npm, Rust/Cargo via rustup, Deno, Java 21 Temurin, Android SDK, Terraform binary, AWS CLI v2, k9s, kubectl, yt-dlp (latest official self-updating script)
 - **Official installers:** OhMyDebn, OpenCode, ZapFast, OpenMouse, Starship
 - **Nerd Fonts:** AnonymousPro, CodeNewRoman, FiraCode, Hack, Inconsolata, JetBrainsMono, UbuntuMono
 - **Dotfiles:** `.bashrc`, `.vimrc`, `.gitconfig`, Starship config, Terminator config, and MPV config with the ModernZ script and font
@@ -64,6 +64,8 @@ The log includes the evaluated state of each tool, whether it was installed, upd
 - **OhMyDebn:** runs the official OhMyDebn installer before dotfiles are copied, since OhMyDebn is the desktop base expected by the `.bashrc` PATH entry.
 - **Terraform:** latest official binary downloaded from HashiCorp releases and installed to `/usr/local/bin/terraform`.
 - **AWS CLI v2:** official installer downloaded from AWS and installed under `~/.local/share/aws-cli`, with the `aws` executable linked into `~/.local/bin/aws`.
+- **k9s:** latest official Linux amd64 release tarball downloaded from the `derailed/k9s` GitHub releases and installed to `/usr/local/bin/k9s`.
+- **kubectl:** latest stable official binary downloaded from `dl.k8s.io`, verified against the published SHA-256 checksum, and installed to `/usr/local/bin/kubectl`.
 - **yt-dlp:** latest official self-updating script from the yt-dlp GitHub releases installed at `~/.local/bin/yt-dlp` (not the APT package), so `yt-dlp -U` works to update it in place. `~/.local/bin` is already first in the `.bashrc` PATH.
 - **OpenSSH Server:** installed from APT as `openssh-server`, enabling SSH access to the workstation if needed.
 

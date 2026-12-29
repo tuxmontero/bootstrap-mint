@@ -30,7 +30,7 @@ TOOLS=(
   obsidian marktext detour anki                     # última versión en GitHub
   telegram                                          # Flathub
   dotfiles nerdfonts                                # dotfiles del repo y Nerd Fonts
-  nvm cargo deno java android_sdk android_studio terraform aws yt_dlp   # toolchains y binarios
+  nvm cargo deno java android_sdk android_studio terraform aws k9s kubectl yt_dlp   # toolchains y binarios
   opencode zapfast openmouse starship               # instalador oficial
 )
 
@@ -481,6 +481,35 @@ install_terraform() {
   sudo install -m 0755 "$dir/terraform" /usr/local/bin/terraform
 }
 
+# k9s: cliente TUI de Kubernetes desde las releases oficiales de GitHub.
+check_k9s() { has_cmd k9s; }
+install_k9s() {
+  local url dir
+  url="$(github_asset derailed/k9s '^k9s_Linux_amd64\.tar\.gz$')"
+  dir="$(mktemp -d "$WORKDIR/k9s-XXXXXX")"
+  fetch -o "$dir/k9s.tar.gz" "$url"
+  tar -xzf "$dir/k9s.tar.gz" -C "$dir" k9s
+  sudo install -m 0755 "$dir/k9s" /usr/local/bin/k9s
+}
+
+# kubectl: binario oficial de Kubernetes (dl.k8s.io) con verificación SHA-256.
+check_kubectl() { has_cmd kubectl; }
+install_kubectl() {
+  local version dir
+  version="$(fetch https://dl.k8s.io/release/stable.txt)"
+  [[ -n "$version" ]] || { warn "No pude detectar la última versión de kubectl"; return 1; }
+  dir="$(mktemp -d "$WORKDIR/kubectl-XXXXXX")"
+  fetch -o "$dir/kubectl" \
+    "https://dl.k8s.io/release/${version}/bin/linux/amd64/kubectl"
+  fetch -o "$dir/kubectl.sha256" \
+    "https://dl.k8s.io/release/${version}/bin/linux/amd64/kubectl.sha256"
+  (
+    cd "$dir"
+    printf '%s  kubectl\n' "$(cat kubectl.sha256)" | sha256sum -c - >/dev/null
+  )
+  sudo install -m 0755 "$dir/kubectl" /usr/local/bin/kubectl
+}
+
 # yt-dlp: script oficial autoejecutable (no el paquete APT) para permitir `yt-dlp -U`.
 check_yt_dlp() { [[ -x "$HOME/.local/bin/yt-dlp" ]]; }
 install_yt_dlp() {
@@ -643,6 +672,39 @@ update_terraform() {
     return "$RC_UPDATED"
   fi
   logline "INFO  Terraform ya está actualizado ($current)"
+  return 0
+}
+
+update_k9s() {
+  local current latest
+  current="$(k9s version 2>/dev/null |
+    sed -n 's/.*[Vv]ersion:[[:space:]]*//p' | sed -n '1p' | awk '{print $1}')"
+  current="${current#v}"
+  latest="$(fetch https://api.github.com/repos/derailed/k9s/releases/latest |
+    jq -r '.tag_name // empty' || true)"
+  latest="${latest#v}"
+  [[ -n "$latest" ]] || { warn "No pude detectar la última versión de k9s"; return 1; }
+  if [[ "$current" != "$latest" ]]; then
+    logline "INFO  k9s: $current -> $latest"
+    install_k9s
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  k9s ya está actualizado ($current)"
+  return 0
+}
+
+update_kubectl() {
+  local current latest
+  current="$(kubectl version --client -o json 2>/dev/null |
+    jq -r '.clientVersion.gitVersion // empty' || true)"
+  latest="$(fetch https://dl.k8s.io/release/stable.txt || true)"
+  [[ -n "$latest" ]] || { warn "No pude detectar la última versión de kubectl"; return 1; }
+  if [[ "$current" != "$latest" ]]; then
+    logline "INFO  kubectl: ${current#v} -> ${latest#v}"
+    install_kubectl
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  kubectl ya está actualizado (${current#v})"
   return 0
 }
 
