@@ -23,12 +23,21 @@ Common options:
 ```bash
 ./install.sh --list                 # list all available tools and dotfiles/fonts
 ./install.sh --dry-run              # show what is missing without changing anything
-./install.sh brave vscode           # install only selected tools
+./install.sh brave vscode           # install/update only selected tools
 ./install.sh dotfiles nerdfonts     # only link dotfiles and install Nerd Fonts
+./install.sh --update               # force updating/reinstalling installed tools
 ./install.sh --help                 # show help
 ```
 
-The script is idempotent: anything already installed is skipped. If one tool fails, it continues with the rest and prints a summary at the end, including the command to retry the failed items.
+The script is idempotent and can be re-run safely. On each run it evaluates every selected tool: missing tools are installed, already-installed tools are checked and updated where an updater exists (APT-managed packages, NVM/Node LTS, Cargo/Rust, Deno, Terraform, yt-dlp, Flatpak apps), and the dotfiles task validates every destination and links any missing files. Use `--update` to force re-downloading/reinstalling the tools that do not have a built-in update check. If one tool fails, it continues with the rest and prints a summary at the end, including the command to retry the failed items.
+
+Each real run writes a detailed timestamped log to:
+
+```text
+~/bootstrapmint.log
+```
+
+The log includes the evaluated state of each tool, whether it was installed, updated, skipped, or failed, the dotfile links/backups created, and the final summary.
 
 ## What it installs
 
@@ -41,7 +50,7 @@ The script is idempotent: anything already installed is skipped. If one tool fai
 - **Development toolchains:** NVM + Node.js LTS/npm, Rust/Cargo via rustup, Deno, Java 21 Temurin, Android SDK, Terraform binary, AWS CLI v2, yt-dlp (latest official self-updating script)
 - **Official installers:** OhMyDebn, OpenCode, ZapFast, OpenMouse, Starship
 - **Nerd Fonts:** AnonymousPro, CodeNewRoman, FiraCode, Hack, Inconsolata, JetBrainsMono, UbuntuMono
-- **Dotfiles:** `.bashrc`, `.vimrc`, `.gitconfig`, Terminator config, and MPV config with the ModernZ script and font
+- **Dotfiles:** `.bashrc`, `.vimrc`, `.gitconfig`, Starship config, Terminator config, and MPV config with the ModernZ script and font
 
 ## Development toolchains
 
@@ -91,6 +100,7 @@ The `dotfiles` task manages files in the [`dotfiles/`](dotfiles) directory of th
 dotfiles/.bashrc                          -> ~/.bashrc
 dotfiles/.vimrc                           -> ~/.vimrc
 dotfiles/.gitconfig                       -> ~/.gitconfig
+dotfiles/.config/starship.toml            -> ~/.config/starship.toml
 dotfiles/.config/terminator/config        -> ~/.config/terminator/config
 dotfiles/.config/mpv/mpv.conf             -> ~/.config/mpv/mpv.conf
 dotfiles/.config/mpv/script-opts/modernz.conf -> ~/.config/mpv/script-opts/modernz.conf
@@ -104,9 +114,9 @@ If a file already exists at the destination, it is renamed with a timestamp befo
 ~/.bashrc.backup.20261228-223000
 ```
 
-That way nothing is overwritten silently. Because the files are symlinked, editing `~/.bashrc` or another linked dotfile edits the copy in this repository directly. Remember to commit and push your changes if you want them on other machines.
+That way nothing is overwritten silently. Because the files are symlinked, editing `~/.bashrc` or another linked dotfile edits the copy in this repository directly. On every run the `dotfiles` task validates each destination; already linked files are kept, and any missing or broken link is restored before continuing. Remember to commit and push your changes if you want them on other machines.
 
-The `.bashrc` includes the prompt configuration for Starship, Oh My Debn, NVM, OpenCode, local binaries, Terraform completion, Java 21, the Android SDK, Cargo, and Deno. Missing tools are guarded so a fresh install still starts cleanly.
+The `.bashrc` includes the prompt configuration for Starship, Oh My Debn, NVM, OpenCode, local binaries, Terraform completion, Java 21, the Android SDK, Cargo, and Deno. Missing tools are guarded so a fresh install still starts cleanly. The Starship prompt theme is configured in `.config/starship.toml`.
 
 The `.gitconfig` uses a GitHub `users.noreply.github.com` address so a real email is not exposed in commits. Keep `git config --global user.email` aligned with that address, and enable "Keep my email addresses private" and "Block command line pushes that expose my email" in GitHub's email settings. Work-specific `includeIf` entries belong in `~/.gitconfig.local` (loaded by the included file) rather than in the public repository. Never commit SSH private keys, cloud credentials, tokens, or `.env` files; the `.gitignore` blocks common secret and backup patterns.
 
@@ -122,6 +132,7 @@ To add another dotfile, place it under `dotfiles/` using the same relative path 
 │   ├── .vimrc
 │   ├── .gitconfig
 │   └── .config/
+│       ├── starship.toml
 │       ├── terminator/config
 │       └── mpv/
 │           ├── mpv.conf

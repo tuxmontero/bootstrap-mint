@@ -2,17 +2,22 @@
 #
 # Bootstrap de escritorio para Linux Mint / Ubuntu (x86_64).
 #
-#   ./install.sh                  instala todo lo que falte
-#   ./install.sh brave vscode     instala solo esas herramientas
+#   ./install.sh                  instala lo que falte y actualiza lo gestionado
+#   ./install.sh brave vscode     instala/actualiza solo esas herramientas
 #   ./install.sh --dry-run        muestra qué falta, sin tocar nada
+#   ./install.sh --update         fuerza la actualización de lo ya instalado
 #   ./install.sh --list           lista las herramientas disponibles
 #
-# Es idempotente: lo que ya está instalado se salta. Si una herramienta falla,
-# sigue con las demás y al final muestra un resumen.
+# Es idempotente: lo que ya está instalado se revisa/actualiza y lo que falta se
+# instala. Si una herramienta falla, sigue con las demás y al final muestra un
+# resumen y guarda el detalle en ~/bootstrapmint.log.
 
 set -uo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LOG_FILE=""
+FORCE_UPDATE=false
+RC_UPDATED=10
 
 # ---------------------------------------------------------------------------
 # Qué se instala. Para quitar algo, bórralo de esta lista.
@@ -32,9 +37,13 @@ TOOLS=(
 # ---------------------------------------------------------------------------
 # Utilidades
 # ---------------------------------------------------------------------------
-log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+logline() {
+  [[ -n "$LOG_FILE" ]] || return 0
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG_FILE"
+}
+log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; logline "INFO  $*"; }
+warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; logline "WARN  $*"; }
+die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; logline "ERROR $*"; exit 1; }
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 has_pkg() { [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" == installed ]]; }
@@ -233,7 +242,8 @@ check_nerdfonts() {
 }
 install_nerd_font() {
   local font="$1" archive="$WORKDIR/$font.tar.xz"
-  nerdfont_installed "$font" && return 0
+  nerdfont_installed "$font" && ! $FORCE_UPDATE && return 0
+  if $FORCE_UPDATE; then rm -rf "$NERD_FONT_ROOT/$font"; fi
   mkdir -p "$NERD_FONT_ROOT/$font"
   fetch -o "$archive" \
     "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/${font}.tar.xz"
@@ -255,6 +265,7 @@ DOTFILES=(
   ".bashrc"
   ".vimrc"
   ".gitconfig"
+  ".config/starship.toml"
   ".config/terminator/config"
   ".config/mpv/mpv.conf"
   ".config/mpv/script-opts/modernz.conf"
@@ -276,16 +287,27 @@ install_dotfiles() {
   for rel in "${DOTFILES[@]}"; do
     src="$DOTFILES_DIR/$rel"
     dst="$HOME/$rel"
-    [[ -e "$src" ]] || { warn "Falta el dotfile $src"; return 1; }
-    dotfile_linked "$rel" && continue
+    if [[ ! -e "$src" ]]; then
+      warn "Falta el dotfile $src"
+      logline "ERROR [dotfiles] falta el archivo fuente $src"
+      return 1
+    fi
+    if dotfile_linked "$rel"; then
+      logline "INFO  [dotfiles] OK: ~/$rel ya existe -> $src"
+      continue
+    fi
     if [[ -e "$dst" || -L "$dst" ]]; then
       backup="$dst.backup.$(date +%Y%m%d-%H%M%S)"
       mv "$dst" "$backup"
       warn "Backup de $rel en $backup"
+      logline "INFO  [dotfiles] backup: ~/$rel -> $backup"
     fi
     mkdir -p "$(dirname -- "$dst")"
     ln -s "$src" "$dst"
+    log "Dotfile instalado: ~/$rel -> $src"
+    logline "INFO  [dotfiles] instalado: ~/$rel -> $src"
   done
+  logline "INFO  [dotfiles] validación completada (${#DOTFILES[@]} archivos)"
 }
 
 # NVM: instala nvm y la última versión LTS de Node.js (que incluye npm).
@@ -489,7 +511,7 @@ starship_in_bashrc() { grep -qs '^[^#]*starship init bash' "$HOME/.bashrc"; }
 starship_has_font()  { nerdfont_installed FiraCode; }
 check_starship()     { has_cmd starship && starship_in_bashrc && starship_has_font; }
 install_starship() {
-  if ! has_cmd starship; then
+  if ! has_cmd starship || $FORCE_UPDATE; then
     run_installer sh https://starship.rs/install.sh --yes
   fi
   if ! starship_has_font; then
@@ -504,6 +526,139 @@ install_starship() {
 }
 
 # ---------------------------------------------------------------------------
+# Actualización de herramientas ya instaladas (devuelve RC_UPDATED si cambió).
+# ---------------------------------------------------------------------------
+apt_upgrade_and_report() {
+  local before after line
+  before="$(dpkg-query -W -f='${Package}=${Version}\n' "$@" 2>/dev/null | sort)"
+  apt_install --only-upgrade "$@" >/dev/null
+  after="$(dpkg-query -W -f='${Package}=${Version}\n' "$@" 2>/dev/null | sort)"
+  if [[ "$before" != "$after" ]]; then
+    while IFS= read -r line; do
+      if ! grep -qxF "$line" <<<"$before"; then
+        logline "INFO  APT actualizado: $line"
+      fi
+    done <<<"$after"
+    return "$RC_UPDATED"
+  fi
+  return 0
+}
+
+flatpak_version() {
+  flatpak info "$1" 2>/dev/null |
+    awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}'
+}
+flatpak_upgrade_and_report() {
+  local ref="$1" before after
+  before="$(flatpak_version "$ref")"
+  if flatpak info --user "$ref" >/dev/null 2>&1; then
+    flatpak update --user -y --noninteractive "$ref" >/dev/null
+  else
+    sudo flatpak update -y --noninteractive "$ref" >/dev/null
+  fi
+  after="$(flatpak_version "$ref")"
+  if [[ "$before" != "$after" ]]; then
+    logline "INFO  Flatpak $ref actualizado: $before -> $after"
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  Flatpak $ref ya está actualizado ($before)"
+  return 0
+}
+
+update_git()             { apt_upgrade_and_report git; }
+update_vim()             { apt_upgrade_and_report vim; }
+update_terminator()      { apt_upgrade_and_report terminator; }
+update_flameshot()       { apt_upgrade_and_report flameshot; }
+update_remmina()         { apt_upgrade_and_report remmina remmina-plugin-rdp remmina-plugin-vnc; }
+update_vlc()             { apt_upgrade_and_report vlc; }
+update_mpv()             { apt_upgrade_and_report mpv; }
+update_bash_completion() { apt_upgrade_and_report bash-completion; }
+update_fastfetch()       { apt_upgrade_and_report fastfetch; }
+update_openssh_server()  { apt_upgrade_and_report openssh-server; }
+update_chrome()          { apt_upgrade_and_report google-chrome-stable; }
+update_brave()           { apt_upgrade_and_report brave-browser; }
+update_vscode()          { apt_upgrade_and_report code; }
+update_docker_desktop()  { apt_upgrade_and_report docker-desktop; }
+update_telegram()        { flatpak_upgrade_and_report org.telegram.desktop; }
+update_android_studio()  { flatpak_upgrade_and_report com.google.AndroidStudio; }
+
+update_nvm() {
+  local before after
+  export NVM_DIR="$HOME/.nvm"
+  # shellcheck source=/dev/null
+  . "$NVM_DIR/nvm.sh"
+  before="$(compgen -G "$NVM_DIR/versions/node/*" | sort || true)"
+  nvm install --lts >/dev/null
+  nvm alias default 'lts/*' >/dev/null
+  after="$(compgen -G "$NVM_DIR/versions/node/*" | sort || true)"
+  if [[ "$before" != "$after" ]]; then
+    logline "INFO  NVM/Node actualizado a la última LTS"
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  NVM/Node LTS ya está actualizado"
+  return 0
+}
+
+update_cargo() {
+  local rustup="$HOME/.cargo/bin/rustup" before after
+  [[ -x "$rustup" ]] || rustup="$(command -v rustup || true)"
+  [[ -n "$rustup" ]] || return 0
+  before="$("$HOME/.cargo/bin/rustc" --version 2>/dev/null || true)"
+  "$rustup" update >/dev/null
+  after="$("$HOME/.cargo/bin/rustc" --version 2>/dev/null || true)"
+  if [[ "$before" != "$after" ]]; then
+    logline "INFO  Rust actualizado: $before -> $after"
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  Rust ya está actualizado ($after)"
+  return 0
+}
+
+update_deno() {
+  local deno_bin="$DENO_DIR/bin/deno" before after out
+  [[ -x "$deno_bin" ]] || deno_bin="$(command -v deno || true)"
+  [[ -n "$deno_bin" ]] || return 0
+  before="$("$deno_bin" --version 2>/dev/null | sed -n '1p')"
+  out="$("$deno_bin" upgrade 2>&1)" || { warn "Deno upgrade falló: $out"; return 1; }
+  after="$("$deno_bin" --version 2>/dev/null | sed -n '1p')"
+  if [[ "$before" != "$after" ]]; then
+    logline "INFO  Deno actualizado: $before -> $after"
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  Deno ya está actualizado ($after)"
+  return 0
+}
+
+update_terraform() {
+  local current latest
+  current="$(terraform version 2>/dev/null | sed -n '1p' | awk '{print $2}')"
+  current="${current#v}"
+  latest="$(fetch https://checkpoint-api.hashicorp.com/v1/check/terraform |
+    jq -r '.current_version // empty' || true)"
+  [[ -n "$latest" ]] || { warn "No pude detectar la última versión de Terraform"; return 1; }
+  if [[ "$current" != "$latest" ]]; then
+    logline "INFO  Terraform: $current -> $latest"
+    install_terraform
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  Terraform ya está actualizado ($current)"
+  return 0
+}
+
+update_yt_dlp() {
+  local bin="$HOME/.local/bin/yt-dlp" before after out
+  before="$("$bin" --version 2>/dev/null || true)"
+  out="$("$bin" -U 2>&1)" || { warn "yt-dlp -U falló: $out"; return 1; }
+  after="$("$bin" --version 2>/dev/null || true)"
+  if [[ "$before" != "$after" ]]; then
+    logline "INFO  yt-dlp actualizado: $before -> $after"
+    return "$RC_UPDATED"
+  fi
+  logline "INFO  yt-dlp ya está actualizado ($after)"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # Programa principal
 # ---------------------------------------------------------------------------
 DRY_RUN=false
@@ -511,8 +666,9 @@ SELECTED=()
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
+    --update)  FORCE_UPDATE=true ;;
     --list)    printf '%s\n' "${TOOLS[@]}"; exit 0 ;;
-    -h|--help) sed -n '3,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -*)        die "Opción desconocida: $arg" ;;
     *)         declare -F "install_$arg" >/dev/null && declare -F "check_$arg" >/dev/null ||
                  die "No conozco '$arg'. Usa --list."
@@ -534,6 +690,17 @@ if $DRY_RUN; then
   exit 0
 fi
 
+LOG_FILE="$HOME/bootstrapmint.log"
+: >"$LOG_FILE"
+logline "=== Bootstrap Linux Mint iniciado ==="
+logline "INFO  Repo: $REPO_DIR"
+logline "INFO  Usuario: $USER | Host: $(hostname) | Ubuntu base: $UBUNTU_BASE"
+if $FORCE_UPDATE; then
+  logline "INFO  Modo: --update (forzar actualizaciones)"
+else
+  logline "INFO  Modo: normal (instalar faltantes y actualizar lo gestionado)"
+fi
+
 WORKDIR="$(mktemp -d)"
 chmod 755 "$WORKDIR"   # apt descarga como usuario _apt y necesita leerlo
 SUDO_LOOP=""
@@ -550,24 +717,97 @@ SUDO_LOOP=$!
 log "Paquetes base (Ubuntu $UBUNTU_BASE)"
 sudo apt-get update || warn "apt-get update dio errores; sigo."
 apt_install curl ca-certificates gpg jq || die "No pude instalar los paquetes base."
+logline "INFO  Paquetes base OK"
 
-OK=() SKIPPED=() FAILED=()
+OK=() UPDATED=() SKIPPED=() FAILED=()
 for t in "${SELECTED[@]}"; do
-  if "check_$t"; then SKIPPED+=("$t"); continue; fi
+  # Dotfiles: siempre validar todos los destinos y enlazar los que falten.
+  if [[ "$t" == "dotfiles" ]]; then
+    log "Validando dotfiles"
+    was_ok=false
+    if check_dotfiles; then was_ok=true; fi
+    (set -e; install_dotfiles)
+    rc=$?
+    if ((rc == 0)); then
+      if $was_ok; then
+        SKIPPED+=("dotfiles")
+        logline "INFO  dotfiles: todos los enlaces ya existían"
+      else
+        OK+=("dotfiles")
+        logline "INFO  dotfiles: faltantes instalados"
+      fi
+    else
+      FAILED+=("dotfiles")
+      warn "dotfiles falló (código $rc)"
+      logline "ERROR dotfiles falló (código $rc)"
+    fi
+    continue
+  fi
+
+  if "check_$t"; then
+    if declare -F "update_$t" >/dev/null; then
+      log "Revisando actualizaciones de $t"
+      (set -e; "update_$t")
+      rc=$?
+      if ((rc == RC_UPDATED)); then
+        UPDATED+=("$t")
+        logline "INFO  $t actualizado"
+      elif ((rc == 0)); then
+        SKIPPED+=("$t")
+        logline "INFO  $t ya está en su última versión"
+      else
+        FAILED+=("$t")
+        warn "$t falló al actualizar (código $rc)"
+        logline "ERROR $t falló al actualizar (código $rc)"
+      fi
+    elif $FORCE_UPDATE; then
+      log "Actualizando $t (--update)"
+      (set -e; "install_$t")
+      rc=$?
+      if ((rc == 0)); then
+        UPDATED+=("$t")
+        logline "INFO  $t actualizado/reinstalado con --update"
+      else
+        FAILED+=("$t")
+        warn "$t falló al actualizar (código $rc)"
+        logline "ERROR $t falló al actualizar (código $rc)"
+      fi
+    else
+      SKIPPED+=("$t")
+      logline "INFO  $t ya estaba instalado (sin cambios)"
+    fi
+    continue
+  fi
+
   log "Instalando $t"
+  logline "INFO  $t faltaba -> instalando"
   # Subshell con -e: un error corta esta herramienta, no el script completo.
   # No lo metas dentro de un if: bash desactivaría el -e.
   (set -e; "install_$t")
   rc=$?
-  if ((rc == 0)); then OK+=("$t"); else FAILED+=("$t"); warn "$t falló (código $rc)"; fi
+  if ((rc == 0)); then
+    OK+=("$t")
+    logline "INFO  $t instalado correctamente"
+  else
+    FAILED+=("$t")
+    warn "$t falló (código $rc)"
+    logline "ERROR $t falló (código $rc)"
+  fi
 done
 
 log "Resumen"
-echo "Instaladas:  ${OK[*]:-ninguna}"
-echo "Ya estaban:  ${SKIPPED[*]:-ninguna}"
-echo "Fallaron:    ${FAILED[*]:-ninguna}"
+echo "Instaladas:   ${OK[*]:-ninguna}"
+echo "Actualizadas: ${UPDATED[*]:-ninguna}"
+echo "Ya estaban:   ${SKIPPED[*]:-ninguna}"
+echo "Fallaron:     ${FAILED[*]:-ninguna}"
+logline "INFO  Resumen: instaladas=[${OK[*]:-}] actualizadas=[${UPDATED[*]:-}] ya_estaban=[${SKIPPED[*]:-}] fallaron=[${FAILED[*]:-}]"
 if ((${#FAILED[@]})); then
   echo "Para reintentar: $0 ${FAILED[*]}"
+  logline "ERROR Para reintentar: $0 ${FAILED[*]}"
+  logline "=== Bootstrap finalizado con errores ==="
   exit 1
 fi
 echo "Cierra sesión y vuelve a entrar para aplicar los cambios de grupos y PATH."
+echo "Log guardado en: $LOG_FILE"
+logline "INFO  Bootstrap finalizado correctamente"
+logline "=== Fin ==="
