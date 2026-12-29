@@ -1,0 +1,14 @@
+[user]
+    name = Jonathan Montero
+    email = 3453806+tuxmontero@users.noreply.github.com
+    signingkey = ~/.ssh/id_ed25519
+[gpg]
+    format = ssh
+[commit]
+    gpgsign = true
+
+# Configuración privada local (por ejemplo, includeIf con rutas de trabajo).
+# Este archivo vive fuera del repositorio y no se publica.
+[include]
+    path = ~/.gitconfig.local
+

@@ -1,0 +1,15 @@
+# Secretos y credenciales
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.backup.*
+*.bak
+
+# Overrides locales de dotfiles
+dotfiles/.gitconfig.local
+dotfiles/.bashrc.local
