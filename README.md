@@ -1,6 +1,6 @@
 # Linux Mint Workstation Bootstrap
 
-A personal, idempotent bootstrap script for Linux Mint (and Ubuntu-based) desktops. It sets up a fresh workstation for development work by installing the applications I use every day, configuring Nerd Fonts, and linking my dotfiles into the home directory.
+A personal, idempotent bootstrap script for Linux Mint (and Ubuntu-based) desktops. It sets up a fresh workstation for development work by installing the applications I use every day, configuring Nerd Fonts, and copying my dotfiles into the home directory as independent files.
 
 The goal is simple: reinstall Linux Mint, clone this repository, run `./install.sh`, and be ready to work.
 
@@ -24,12 +24,12 @@ Common options:
 ./install.sh --list                 # list all available tools and dotfiles/fonts
 ./install.sh --dry-run              # show what is missing without changing anything
 ./install.sh brave vscode           # install/update only selected tools
-./install.sh dotfiles nerdfonts     # only link dotfiles and install Nerd Fonts
+./install.sh dotfiles nerdfonts     # only copy dotfiles and install Nerd Fonts
 ./install.sh --update               # force updating/reinstalling installed tools
 ./install.sh --help                 # show help
 ```
 
-The script is idempotent and can be re-run safely. On each run it evaluates every selected tool: missing tools are installed, already-installed tools are checked and updated where an updater exists (APT-managed packages, NVM/Node LTS, Cargo/Rust, Deno, Terraform, yt-dlp, Flatpak apps), and the dotfiles task validates every destination and links any missing files. Use `--update` to force re-downloading/reinstalling the tools that do not have a built-in update check. If one tool fails, it continues with the rest and prints a summary at the end, including the command to retry the failed items.
+The script is idempotent and can be re-run safely. On each run it evaluates every selected tool: missing tools are installed, already-installed tools are checked and updated where an updater exists (APT-managed packages, NVM/Node LTS, Cargo/Rust, Deno, Terraform, yt-dlp, Flatpak apps), and the dotfiles task validates every destination and copies any missing or changed file from the repo defaults. Use `--update` to force re-downloading/reinstalling the tools that do not have a built-in update check. If one tool fails, it continues with the rest and prints a summary at the end, including the command to retry the failed items.
 
 Each real run writes a detailed timestamped log to:
 
@@ -37,7 +37,7 @@ Each real run writes a detailed timestamped log to:
 ~/bootstrapmint.log
 ```
 
-The log includes the evaluated state of each tool, whether it was installed, updated, skipped, or failed, the dotfile links/backups created, and the final summary.
+The log includes the evaluated state of each tool, whether it was installed, updated, skipped, or failed, the dotfile copies/backups created, and the final summary.
 
 ## What it installs
 
@@ -61,7 +61,7 @@ The log includes the evaluated state of each tool, whether it was installed, upd
 - **Java 21 (Temurin):** latest Adoptium Temurin 21 JDK unpacked into `~/.local/opt/jdk-21`, matching `JAVA_HOME` in `.bashrc`.
 - **Android SDK:** Android command line tools installed into `~/Android/Sdk`, plus `platform-tools`, `emulator`, and the latest stable `build-tools`, accepting SDK licenses non-interactively.
 - **Android Studio:** Flathub package `com.google.AndroidStudio` plus the `~/.local/bin/android-studio` wrapper expected by `CAPACITOR_ANDROID_STUDIO_PATH`.
-- **OhMyDebn:** runs the official OhMyDebn installer before dotfiles are linked, since OhMyDebn is the desktop base expected by the `.bashrc` PATH entry.
+- **OhMyDebn:** runs the official OhMyDebn installer before dotfiles are copied, since OhMyDebn is the desktop base expected by the `.bashrc` PATH entry.
 - **Terraform:** latest official binary downloaded from HashiCorp releases and installed to `/usr/local/bin/terraform`.
 - **AWS CLI v2:** official installer downloaded from AWS and installed under `~/.local/share/aws-cli`, with the `aws` executable linked into `~/.local/bin/aws`.
 - **yt-dlp:** latest official self-updating script from the yt-dlp GitHub releases installed at `~/.local/bin/yt-dlp` (not the APT package), so `yt-dlp -U` works to update it in place. `~/.local/bin` is already first in the `.bashrc` PATH.
@@ -90,11 +90,11 @@ The repo also keeps the MPV configuration and add-ons under `dotfiles/.config/mp
 - `script-opts/modernz.conf` — ModernZ appearance and mouse/keybind options.
 - `fonts/modernz-icons.ttf` — icon font bundled with ModernZ.
 
-The `dotfiles` task symlinks these files into `~/.config/mpv/` so the MPV config and add-ons are available on a fresh install.
+The `dotfiles` task copies these files into `~/.config/mpv/` so the MPV config and add-ons are available on a fresh install.
 
 ## Dotfiles
 
-The `dotfiles` task manages files in the [`dotfiles/`](dotfiles) directory of this repository. Instead of copying them, it creates symlinks from your home directory to the files in the repo:
+The `dotfiles` task installs independent copies of the files in the [`dotfiles/`](dotfiles) directory of this repository into your home directory. It does **not** create symlinks, so `$HOME` never points back to the repository:
 
 ```text
 dotfiles/.bashrc                          -> ~/.bashrc
@@ -108,13 +108,18 @@ dotfiles/.config/mpv/scripts/modernz.lua  -> ~/.config/mpv/scripts/modernz.lua
 dotfiles/.config/mpv/fonts/modernz-icons.ttf -> ~/.config/mpv/fonts/modernz-icons.ttf
 ```
 
-If a file already exists at the destination, it is renamed with a timestamp before the symlink is created:
+The `dotfiles` task validates all destinations on every run:
+
+- If `~/.config/...` already exists as a regular file identical to the repo version, it is left untouched.
+- If the destination is missing, differs from the repo version, or is an old symlink, the existing entry is first renamed with a timestamp:
 
 ```text
 ~/.bashrc.backup.20261228-223000
 ```
 
-That way nothing is overwritten silently. Because the files are symlinked, editing `~/.bashrc` or another linked dotfile edits the copy in this repository directly. On every run the `dotfiles` task validates each destination; already linked files are kept, and any missing or broken link is restored before continuing. Remember to commit and push your changes if you want them on other machines.
+  and then the default file from the repository is copied as an independent regular file.
+
+Because the files are copies, editing `~/.bashrc`, `~/.config/starship.toml`, or another installed dotfile only changes your local home copy; it does not modify the repository. Re-running the installer restores the repository defaults for any file that is missing or changed, keeping a timestamped backup of the previous local copy.
 
 The `.bashrc` includes the prompt configuration for Starship, Oh My Debn, NVM, OpenCode, local binaries, Terraform completion, Java 21, the Android SDK, Cargo, and Deno. Missing tools are guarded so a fresh install still starts cleanly. The Starship prompt theme is configured in `.config/starship.toml`.
 
@@ -127,7 +132,7 @@ To add another dotfile, place it under `dotfiles/` using the same relative path 
 ```text
 .
 ├── install.sh          # main bootstrap script
-├── dotfiles/           # personal config files linked into ~
+├── dotfiles/           # default config files copied into ~
 │   ├── .bashrc
 │   ├── .vimrc
 │   ├── .gitconfig

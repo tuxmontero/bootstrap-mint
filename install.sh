@@ -259,7 +259,7 @@ install_nerdfonts() {
   fc-cache -f "$NERD_FONT_ROOT"
 }
 
-# Dotfiles: enlaces simbólicos de dotfiles/ del repo a ~, con backup de lo existente.
+# Dotfiles: copias independientes de dotfiles/ del repo a ~, con backup de lo existente.
 DOTFILES_DIR="$REPO_DIR/dotfiles"
 DOTFILES=(
   ".bashrc"
@@ -272,14 +272,15 @@ DOTFILES=(
   ".config/mpv/scripts/modernz.lua"
   ".config/mpv/fonts/modernz-icons.ttf"
 )
-dotfile_linked() {
+dotfile_installed() {
   local rel="$1"
-  [[ -L "$HOME/$rel" && "$(readlink -f "$HOME/$rel")" == "$DOTFILES_DIR/$rel" ]]
+  [[ -f "$HOME/$rel" && ! -L "$HOME/$rel" ]] &&
+    cmp -s "$DOTFILES_DIR/$rel" "$HOME/$rel"
 }
 check_dotfiles() {
   local rel
   for rel in "${DOTFILES[@]}"; do
-    dotfile_linked "$rel" || return 1
+    dotfile_installed "$rel" || return 1
   done
 }
 install_dotfiles() {
@@ -287,13 +288,13 @@ install_dotfiles() {
   for rel in "${DOTFILES[@]}"; do
     src="$DOTFILES_DIR/$rel"
     dst="$HOME/$rel"
-    if [[ ! -e "$src" ]]; then
+    if [[ ! -f "$src" ]]; then
       warn "Falta el dotfile $src"
       logline "ERROR [dotfiles] falta el archivo fuente $src"
       return 1
     fi
-    if dotfile_linked "$rel"; then
-      logline "INFO  [dotfiles] OK: ~/$rel ya existe -> $src"
+    if dotfile_installed "$rel"; then
+      logline "INFO  [dotfiles] OK: ~/$rel ya existe como copia independiente"
       continue
     fi
     if [[ -e "$dst" || -L "$dst" ]]; then
@@ -303,9 +304,9 @@ install_dotfiles() {
       logline "INFO  [dotfiles] backup: ~/$rel -> $backup"
     fi
     mkdir -p "$(dirname -- "$dst")"
-    ln -s "$src" "$dst"
-    log "Dotfile instalado: ~/$rel -> $src"
-    logline "INFO  [dotfiles] instalado: ~/$rel -> $src"
+    install -m 0644 "$src" "$dst"
+    log "Dotfile copiado: ~/$rel <- $src"
+    logline "INFO  [dotfiles] copiado: ~/$rel <- $src"
   done
   logline "INFO  [dotfiles] validación completada (${#DOTFILES[@]} archivos)"
 }
@@ -721,7 +722,7 @@ logline "INFO  Paquetes base OK"
 
 OK=() UPDATED=() SKIPPED=() FAILED=()
 for t in "${SELECTED[@]}"; do
-  # Dotfiles: siempre validar todos los destinos y enlazar los que falten.
+  # Dotfiles: siempre validar todos los destinos y copiar los que falten/difieran.
   if [[ "$t" == "dotfiles" ]]; then
     log "Validando dotfiles"
     was_ok=false
@@ -731,10 +732,10 @@ for t in "${SELECTED[@]}"; do
     if ((rc == 0)); then
       if $was_ok; then
         SKIPPED+=("dotfiles")
-        logline "INFO  dotfiles: todos los enlaces ya existían"
+        logline "INFO  dotfiles: todos los archivos ya existían como copias independientes"
       else
         OK+=("dotfiles")
-        logline "INFO  dotfiles: faltantes instalados"
+        logline "INFO  dotfiles: faltantes/diferentes copiados"
       fi
     else
       FAILED+=("dotfiles")
