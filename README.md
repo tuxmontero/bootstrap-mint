@@ -46,7 +46,7 @@ The log includes the evaluated state of each tool, whether it was installed, upd
 - **Official repositories / `.deb` packages:** Google Chrome, Brave, VS Code, Docker Desktop
 - **Vendor `.deb` downloads:** Zoom, Tixati, Hex, Darkline
 - **Latest GitHub releases:** Obsidian, MarkText, Detour, Anki
-- **Flatpak:** Telegram, Android Studio
+- **Flatpak:** Telegram, Discord, Android Studio
 - **Development toolchains:** NVM + Node.js LTS/npm, Rust/Cargo via rustup, Deno, Java 21 Temurin, Android SDK, Terraform binary, AWS CLI v2, k9s, kubectl, yt-dlp (latest official self-updating script)
 - **Official installers:** OhMyDebn, OpenCode, ZapFast, OpenMouse, Starship
 - **Nerd Fonts:** AnonymousPro, CodeNewRoman, FiraCode, Hack, Inconsolata, JetBrainsMono, UbuntuMono

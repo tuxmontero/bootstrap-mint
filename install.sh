@@ -28,7 +28,7 @@ TOOLS=(
   chrome brave vscode docker_desktop                # repositorio o .deb oficial
   zoom tixati hex darkline                          # .deb directo del proveedor
   obsidian marktext detour anki                     # última versión en GitHub
-  telegram                                          # Flathub
+  telegram discord                                  # Flathub
   dotfiles nerdfonts                                # dotfiles del repo y Nerd Fonts
   nvm cargo deno java android_sdk android_studio terraform aws k9s kubectl yt_dlp   # toolchains y binarios
   opencode zapfast openmouse starship               # instalador oficial
@@ -212,6 +212,12 @@ install_telegram() {
   apt_install flatpak
   sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   sudo flatpak install -y --noninteractive flathub org.telegram.desktop
+}
+check_discord() { has_cmd flatpak && flatpak info com.discordapp.Discord >/dev/null 2>&1; }
+install_discord() {
+  apt_install flatpak
+  sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  sudo flatpak install -y --noninteractive flathub com.discordapp.Discord
 }
 
 # --- instalador oficial
@@ -610,6 +616,7 @@ update_brave()           { apt_upgrade_and_report brave-browser; }
 update_vscode()          { apt_upgrade_and_report code; }
 update_docker_desktop()  { apt_upgrade_and_report docker-desktop; }
 update_telegram()        { flatpak_upgrade_and_report org.telegram.desktop; }
+update_discord()         { flatpak_upgrade_and_report com.discordapp.Discord; }
 update_android_studio()  { flatpak_upgrade_and_report com.google.AndroidStudio; }
 
 update_nvm() {
