@@ -27,7 +27,7 @@ TOOLS=(
   git vim terminator flameshot remmina vlc mpv bash_completion fastfetch openssh_server   # apt
   chrome brave vscode docker_desktop                # repositorio o .deb oficial
   zoom tixati hex darkline                          # .deb directo del proveedor
-  obsidian marktext detour anki                     # última versión en GitHub
+  obsidian marktext detour anki localsend           # última versión en GitHub
   telegram discord                                  # Flathub
   dotfiles nerdfonts                                # dotfiles del repo y Nerd Fonts
   nvm cargo deno java android_sdk android_studio terraform aws k9s kubectl yt_dlp   # toolchains y binarios
@@ -194,6 +194,8 @@ check_marktext()   { has_cmd marktext; }
 install_marktext() { install_deb_github marktext/marktext '^marktext.*\.deb$'; }
 check_detour()     { has_cmd detour; }
 install_detour()   { install_deb_github INotSleep/Detour '^detour.*(amd64|x86_64|x64)\.deb$'; }
+check_localsend()  { has_pkg localsend; }
+install_localsend() { install_deb_github localsend/localsend '^LocalSend-.*-linux-x86-64\.deb$'; }
 
 check_anki() { has_cmd anki; }
 install_anki() {
